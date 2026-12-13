@@ -14,7 +14,7 @@ The application includes three different game modes, an interactive interface, a
 
 Features
 
-1. Interactive Blackjack Game
+Interactive Blackjack Game
 
 * Play simulated Blackjack against a dealer.
 * Draw additional cards using Hit.
@@ -23,7 +23,7 @@ Features
 * Automatically calculate hand values, including the changing value of Aces.
 * Automatically determine round results, including wins, losses, draws, and Blackjacks.
 
-2. Three Game Modes
+Three Game Modes
 
 Learning Mode
 
@@ -44,26 +44,26 @@ Challenge Mode
 * Challenges users to keep track of the cards themselves.
 * Reveals the count after a losing round.
 
-3. Card Counting System
+Card Counting System
 
 * Uses the Hi-Lo card counting system.
 * Tracks the running count as cards become visible.
 * Calculates the true count based on the estimated number of decks remaining.
 * Explains whether the remaining cards are more favourable to the player or dealer.
 
-4. Strategy Assistant
+Strategy Assistant
 
 * Provides recommendations based on the player’s hand and dealer’s visible card.
 * Explains when hitting or standing may be preferable.
 * Shows how the running count and true count relate to strategic decisions.
 
-5. Player Statistics
+Player Statistics
 
 * Tracks the number of completed rounds.
 * Records wins, losses, and draws.
 * Updates statistics throughout gameplay.
 
-6. Custom Interface
+Custom Interface
 
 * Built using Python and Gradio.
 * Includes custom CSS styling.
