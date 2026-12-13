@@ -1,38 +1,840 @@
-<!DOCTYPE html>
-<!-- saved from url=(0021)https://textedit.app/ -->
-<html><head><meta http-equiv="Content-Type" content="text/html; charset=windows-1252">
-    <link href="./CISC 121 Final Project Learn How to Learn Black Jack_files/css" rel="stylesheet">
-    <title>TextEdit</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <style>
-      html, body {
-        margin: 0;
-        width: 100%;
-        height: 100%;
-      }
-      body {
-        box-sizing: border-box;
-        padding: 15px;
-        font-family: "Roboto", sans-serif;
-      }
-    </style>
-    <script>
-      document.addEventListener('DOMContentLoaded', function() {
-        document.body.focus();
-      }, false);
+!pip install gradio
+import gradio as gr
+import random
+import copy
 
-      window.addEventListener("beforeunload", function (event) {
-        // If the user has entered text, then warn before exiting.
-        if (document.body.textContent.trim() != '') {
-          event.preventDefault();
-          event.returnValue = '';
+# 1. CARD AND DECK FUNCTIONS
+SUITS = ["♠", "♥", "♦", "♣"]
+RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"]
+
+def create_deck():
+    deck = []
+    for _ in range(6):
+        for suit in SUITS:
+            for rank in RANKS:
+                deck.append((rank, suit))
+    random.shuffle(deck)
+    return deck
+
+def card_value(card):
+    rank = card[0]
+    if rank in ["J", "Q", "K"]:
+        return 10
+    elif rank == "A":
+        return 11
+    return int(rank)
+
+def hand_value(hand):
+    total = sum(card_value(card) for card in hand)
+    aces = sum(1 for card in hand if card[0] == "A")
+    while total > 21 and aces > 0:
+        total -= 10
+        aces -= 1
+    return total
+
+def display_card(card):
+    return f"{card[0]}{card[1]}"
+
+def display_hand(hand):
+    return "　".join(display_card(card) for card in hand)
+
+def is_blackjack(hand):
+    return len(hand) == 2 and hand_value(hand) == 21
+
+# 2. HI-LO CARD COUNTING
+def card_count_value(card):
+    rank = card[0]
+    if rank in ["2", "3", "4", "5", "6"]:
+        return 1
+    elif rank in ["10", "J", "Q", "K", "A"]:
+        return -1
+    return 0
+
+def reveal_card(state, card):
+    """Count a card only when it becomes visible."""
+    state["running_count"] += card_count_value(card)
+
+def true_count(state):
+    decks_remaining = max(len(state["shoe"]) / 52, 0.25)
+    return round(state["running_count"] / decks_remaining, 1)
+
+# 3. INITIAL GAME STATE
+def create_initial_state():
+    return {
+        "shoe": create_deck(),
+        "player_hands": [],
+        "hand_status": [],
+        "dealer_hand": [],
+        "dealer_hole_counted": False,
+        "active_hand": 0,
+        "finished": False,
+        "mode": "learning",
+        "challenge_reveal": False,
+        "running_count": 0,
+        "message": "Welcome to Blackjack! Start a new game.",
+        "stats": {
+            "rounds": 0,
+            "wins": 0,
+            "losses": 0,
+            "draws": 0
         }
-      });
-    </script>
-  </head>
-  <body contenteditable=""><div style="color: rgb(212, 212, 212); background-color: rgb(40, 42, 44); font-family: monospace, Menlo, Monaco, &quot;Courier New&quot;, monospace; font-size: 14px; line-height: 19px; white-space: pre;"><div><span style="color: #82c6ff;">!</span>pip install gradio</div><div><span style="color: #c99cc6;">import</span> gradio <span style="color: #c99cc6;">as</span> gr</div><div><span style="color: #c99cc6;">import</span> random</div><div><span style="color: #c99cc6;">import</span> copy</div><br><div><span style="color: #82b76c;"># 1. CARD AND DECK FUNCTIONS</span></div><div>SUITS = <span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"&#9824;"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"&#9829;"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"&#9830;"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"&#9827;"</span><span style="color: #dcdcdc;">]</span></div><div>RANKS = <span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"2"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"3"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"4"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"5"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"6"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"7"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"8"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"9"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"10"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"J"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"Q"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"K"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"A"</span><span style="color: #dcdcdc;">]</span></div><br><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">create_deck</span>()<span style="color: #dcdcdc;">:</span></div><div>    deck = <span style="color: #dcdcdc;">[]</span></div><div>    <span style="color: #c99cc6;">for</span> _ <span style="color: #82c6ff;">in</span> <span style="color: #dcdcaa;">range</span><span style="color: #dcdcdc;">(</span><span style="color: #b5cea8;">6</span><span style="color: #dcdcdc;">):</span></div><div>        <span style="color: #c99cc6;">for</span> suit <span style="color: #82c6ff;">in</span> SUITS<span style="color: #dcdcdc;">:</span></div><div>            <span style="color: #c99cc6;">for</span> rank <span style="color: #82c6ff;">in</span> RANKS<span style="color: #dcdcdc;">:</span></div><div>                deck.append<span style="color: #dcdcdc;">((</span>rank<span style="color: #dcdcdc;">,</span> suit<span style="color: #dcdcdc;">))</span></div><div>    random.shuffle<span style="color: #dcdcdc;">(</span>deck<span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">return</span> deck</div><br><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">card_value</span>(<span style="color: #9cdcfe;">card</span>)<span style="color: #dcdcdc;">:</span></div><div>    rank = card<span style="color: #dcdcdc;">[</span><span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">]</span></div><div>    <span style="color: #c99cc6;">if</span> rank <span style="color: #82c6ff;">in</span> <span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"J"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"Q"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"K"</span><span style="color: #dcdcdc;">]:</span></div><div>        <span style="color: #c99cc6;">return</span> <span style="color: #b5cea8;">10</span></div><div>    <span style="color: #c99cc6;">elif</span> rank == <span style="color: #ce9178;">"A"</span><span style="color: #dcdcdc;">:</span></div><div>        <span style="color: #c99cc6;">return</span> <span style="color: #b5cea8;">11</span></div><div>    <span style="color: #c99cc6;">return</span> <span style="color: #4ec9b0;">int</span><span style="color: #dcdcdc;">(</span>rank<span style="color: #dcdcdc;">)</span></div><br><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">hand_value</span>(<span style="color: #9cdcfe;">hand</span>)<span style="color: #dcdcdc;">:</span></div><div>    total = <span style="color: #dcdcaa;">sum</span><span style="color: #dcdcdc;">(</span>card_value<span style="color: #dcdcdc;">(</span>card<span style="color: #dcdcdc;">)</span> <span style="color: #c99cc6;">for</span> card <span style="color: #82c6ff;">in</span> hand<span style="color: #dcdcdc;">)</span></div><div>    aces = <span style="color: #dcdcaa;">sum</span><span style="color: #dcdcdc;">(</span><span style="color: #b5cea8;">1</span> <span style="color: #c99cc6;">for</span> card <span style="color: #82c6ff;">in</span> hand <span style="color: #c99cc6;">if</span> card<span style="color: #dcdcdc;">[</span><span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">]</span> == <span style="color: #ce9178;">"A"</span><span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">while</span> total &gt; <span style="color: #b5cea8;">21</span> <span style="color: #82c6ff;">and</span> aces &gt; <span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">:</span></div><div>        total -= <span style="color: #b5cea8;">10</span></div><div>        aces -= <span style="color: #b5cea8;">1</span></div><div>    <span style="color: #c99cc6;">return</span> total</div><br><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">display_card</span>(<span style="color: #9cdcfe;">card</span>)<span style="color: #dcdcdc;">:</span></div><div>    <span style="color: #c99cc6;">return</span> <span style="color: #69a5d7;">f</span><span style="color: #ce9178;">"</span><span style="color: #dcdcdc;">{</span>card<span style="color: #dcdcdc;">[</span><span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">]}{</span>card<span style="color: #dcdcdc;">[</span><span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">]}</span><span style="color: #ce9178;">"</span></div><br><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">display_hand</span>(<span style="color: #9cdcfe;">hand</span>)<span style="color: #dcdcdc;">:</span></div><div>    <span style="color: #c99cc6;">return</span> <span style="color: #ce9178;">"&#12288;"</span>.join<span style="color: #dcdcdc;">(</span>display_card<span style="color: #dcdcdc;">(</span>card<span style="color: #dcdcdc;">)</span> <span style="color: #c99cc6;">for</span> card <span style="color: #82c6ff;">in</span> hand<span style="color: #dcdcdc;">)</span></div><br><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">is_blackjack</span>(<span style="color: #9cdcfe;">hand</span>)<span style="color: #dcdcdc;">:</span></div><div>    <span style="color: #c99cc6;">return</span> <span style="color: #dcdcaa;">len</span><span style="color: #dcdcdc;">(</span>hand<span style="color: #dcdcdc;">)</span> == <span style="color: #b5cea8;">2</span> <span style="color: #82c6ff;">and</span> hand_value<span style="color: #dcdcdc;">(</span>hand<span style="color: #dcdcdc;">)</span> == <span style="color: #b5cea8;">21</span></div><br><div><span style="color: #82b76c;"># 2. HI-LO CARD COUNTING</span></div><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">card_count_value</span>(<span style="color: #9cdcfe;">card</span>)<span style="color: #dcdcdc;">:</span></div><div>    rank = card<span style="color: #dcdcdc;">[</span><span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">]</span></div><div>    <span style="color: #c99cc6;">if</span> rank <span style="color: #82c6ff;">in</span> <span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"2"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"3"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"4"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"5"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"6"</span><span style="color: #dcdcdc;">]:</span></div><div>        <span style="color: #c99cc6;">return</span> <span style="color: #b5cea8;">1</span></div><div>    <span style="color: #c99cc6;">elif</span> rank <span style="color: #82c6ff;">in</span> <span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"10"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"J"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"Q"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"K"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"A"</span><span style="color: #dcdcdc;">]:</span></div><div>        <span style="color: #c99cc6;">return</span> <span style="color: #b5cea8;">-1</span></div><div>    <span style="color: #c99cc6;">return</span> <span style="color: #b5cea8;">0</span></div><br><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">reveal_card</span>(<span style="color: #9cdcfe;">state</span>, <span style="color: #9cdcfe;">card</span>)<span style="color: #dcdcdc;">:</span></div><div>    <span style="color: #ce9178;">"""Count a card only when it becomes visible."""</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"running_count"</span><span style="color: #dcdcdc;">]</span> += card_count_value<span style="color: #dcdcdc;">(</span>card<span style="color: #dcdcdc;">)</span></div><br><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">true_count</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><div>    decks_remaining = <span style="color: #dcdcaa;">max</span><span style="color: #dcdcdc;">(</span><span style="color: #dcdcaa;">len</span><span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"shoe"</span><span style="color: #dcdcdc;">])</span> / <span style="color: #b5cea8;">52</span><span style="color: #dcdcdc;">,</span> <span style="color: #b5cea8;">0.25</span><span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">return</span> <span style="color: #dcdcaa;">round</span><span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"running_count"</span><span style="color: #dcdcdc;">]</span> / decks_remaining<span style="color: #dcdcdc;">,</span> <span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">)</span></div><br><div><span style="color: #82b76c;"># 3. INITIAL GAME STATE</span></div><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">create_initial_state</span>()<span style="color: #dcdcdc;">:</span></div><div>    <span style="color: #c99cc6;">return</span> <span style="color: #dcdcdc;">{</span></div><div>        <span style="color: #ce9178;">"shoe"</span><span style="color: #dcdcdc;">:</span> create_deck<span style="color: #dcdcdc;">(),</span></div><div>        <span style="color: #ce9178;">"player_hands"</span><span style="color: #dcdcdc;">:</span> <span style="color: #dcdcdc;">[],</span></div><div>        <span style="color: #ce9178;">"hand_status"</span><span style="color: #dcdcdc;">:</span> <span style="color: #dcdcdc;">[],</span></div><div>        <span style="color: #ce9178;">"dealer_hand"</span><span style="color: #dcdcdc;">:</span> <span style="color: #dcdcdc;">[],</span></div><div>        <span style="color: #ce9178;">"dealer_hole_counted"</span><span style="color: #dcdcdc;">:</span> <span style="color: #569cd6;">False</span><span style="color: #dcdcdc;">,</span></div><div>        <span style="color: #ce9178;">"active_hand"</span><span style="color: #dcdcdc;">:</span> <span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">,</span></div><div>        <span style="color: #ce9178;">"finished"</span><span style="color: #dcdcdc;">:</span> <span style="color: #569cd6;">False</span><span style="color: #dcdcdc;">,</span></div><div>        <span style="color: #ce9178;">"mode"</span><span style="color: #dcdcdc;">:</span> <span style="color: #ce9178;">"learning"</span><span style="color: #dcdcdc;">,</span></div><div>        <span style="color: #ce9178;">"challenge_reveal"</span><span style="color: #dcdcdc;">:</span> <span style="color: #569cd6;">False</span><span style="color: #dcdcdc;">,</span></div><div>        <span style="color: #ce9178;">"running_count"</span><span style="color: #dcdcdc;">:</span> <span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">,</span></div><div>        <span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">:</span> <span style="color: #ce9178;">"Welcome to Blackjack! Start a new game."</span><span style="color: #dcdcdc;">,</span></div><div>        <span style="color: #ce9178;">"stats"</span><span style="color: #dcdcdc;">:</span> <span style="color: #dcdcdc;">{</span></div><div>            <span style="color: #ce9178;">"rounds"</span><span style="color: #dcdcdc;">:</span> <span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">,</span></div><div>            <span style="color: #ce9178;">"wins"</span><span style="color: #dcdcdc;">:</span> <span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">,</span></div><div>            <span style="color: #ce9178;">"losses"</span><span style="color: #dcdcdc;">:</span> <span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">,</span></div><div>            <span style="color: #ce9178;">"draws"</span><span style="color: #dcdcdc;">:</span> <span style="color: #b5cea8;">0</span></div><div>        <span style="color: #dcdcdc;">}</span></div><div>    <span style="color: #dcdcdc;">}</span></div><br><div><span style="color: #82b76c;"># 4. DRAWING CARDS</span></div><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">draw_card</span>(<span style="color: #9cdcfe;">state</span>, <span style="color: #9cdcfe;">visible</span>=<span style="color: #569cd6;">True</span>)<span style="color: #dcdcdc;">:</span></div><div>    <span style="color: #c99cc6;">if</span> <span style="color: #dcdcaa;">len</span><span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"shoe"</span><span style="color: #dcdcdc;">])</span> == <span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">:</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"shoe"</span><span style="color: #dcdcdc;">]</span> = create_deck<span style="color: #dcdcdc;">()</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"running_count"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #b5cea8;">0</span></div><div>    card = state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"shoe"</span><span style="color: #dcdcdc;">]</span>.pop<span style="color: #dcdcdc;">()</span></div><div>    <span style="color: #c99cc6;">if</span> visible<span style="color: #dcdcdc;">:</span></div><div>        reveal_card<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">,</span> card<span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">return</span> card</div><br><div><span style="color: #82b76c;"># 5. NEW GAME</span></div><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">new_game</span>(<span style="color: #9cdcfe;">previous_state</span>=<span style="color: #569cd6;">None</span>)<span style="color: #dcdcdc;">:</span></div><div>    <span style="color: #c99cc6;">if</span> previous_state <span style="color: #82c6ff;">is</span> <span style="color: #569cd6;">None</span><span style="color: #dcdcdc;">:</span></div><div>        state = create_initial_state<span style="color: #dcdcdc;">()</span></div><div>    <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><div>        <span style="color: #82b76c;"># Copy the old state so statistics are preserved.</span></div><div>        state = copy.deepcopy<span style="color: #dcdcdc;">(</span>previous_state<span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #82b76c;"># Reshuffle only when the shoe is nearly empty.</span></div><div>    <span style="color: #c99cc6;">if</span> <span style="color: #dcdcaa;">len</span><span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"shoe"</span><span style="color: #dcdcdc;">])</span> &lt; <span style="color: #b5cea8;">15</span><span style="color: #dcdcdc;">:</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"shoe"</span><span style="color: #dcdcdc;">]</span> = create_deck<span style="color: #dcdcdc;">()</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"running_count"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #b5cea8;">0</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"player_hands"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #dcdcdc;">[[]]</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"hand_status"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"playing"</span><span style="color: #dcdcdc;">]</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hand"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #dcdcdc;">[]</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hole_counted"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #569cd6;">False</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"active_hand"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #b5cea8;">0</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"finished"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #569cd6;">False</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"challenge_reveal"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #569cd6;">False</span></div><br><div>    <span style="color: #82b76c;"># Initial deal.</span></div><div>    player_card_1 = draw_card<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">,</span> visible=<span style="color: #569cd6;">True</span><span style="color: #dcdcdc;">)</span></div><div>    dealer_card_1 = draw_card<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">,</span> visible=<span style="color: #569cd6;">True</span><span style="color: #dcdcdc;">)</span></div><div>    player_card_2 = draw_card<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">,</span> visible=<span style="color: #569cd6;">True</span><span style="color: #dcdcdc;">)</span></div><div>    dealer_card_2 = draw_card<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">,</span> visible=<span style="color: #569cd6;">False</span><span style="color: #dcdcdc;">)</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"player_hands"</span><span style="color: #dcdcdc;">][</span><span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">]</span> = <span style="color: #dcdcdc;">[</span></div><div>        player_card_1<span style="color: #dcdcdc;">,</span></div><div>        player_card_2</div><div>    <span style="color: #dcdcdc;">]</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hand"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #dcdcdc;">[</span></div><div>        dealer_card_1<span style="color: #dcdcdc;">,</span></div><div>        dealer_card_2</div><div>    <span style="color: #dcdcdc;">]</span></div><div>    <span style="color: #82b76c;"># Check for natural Blackjack.</span></div><div>    player_blackjack = is_blackjack<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"player_hands"</span><span style="color: #dcdcdc;">][</span><span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">])</span></div><div>    dealer_blackjack = is_blackjack<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hand"</span><span style="color: #dcdcdc;">])</span></div><div>    <span style="color: #c99cc6;">if</span> player_blackjack <span style="color: #82c6ff;">or</span> dealer_blackjack<span style="color: #dcdcdc;">:</span></div><div>        finish_round<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">"Your turn! Choose Hit, Stand, or Split."</span></div><div>    <span style="color: #c99cc6;">return</span> state</div><br><div><span style="color: #82b76c;"># 6. DEALER TURN</span></div><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">dealer_turn</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><div>    <span style="color: #82b76c;"># Reveal the dealer's hidden card.</span></div><div>    <span style="color: #c99cc6;">if</span> <span style="color: #82c6ff;">not</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hole_counted"</span><span style="color: #dcdcdc;">]:</span></div><div>        reveal_card<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">,</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hand"</span><span style="color: #dcdcdc;">][</span><span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">])</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hole_counted"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #569cd6;">True</span></div><div>    <span style="color: #82b76c;"># Dealer draws until reaching 17.</span></div><div>    <span style="color: #c99cc6;">while</span> hand_value<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hand"</span><span style="color: #dcdcdc;">])</span> &lt; <span style="color: #b5cea8;">17</span><span style="color: #dcdcdc;">:</span></div><div>        new_card = draw_card<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">,</span> visible=<span style="color: #569cd6;">True</span><span style="color: #dcdcdc;">)</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hand"</span><span style="color: #dcdcdc;">]</span>.append<span style="color: #dcdcdc;">(</span>new_card<span style="color: #dcdcdc;">)</span></div><br><div><span style="color: #82b76c;"># 7. FINISH ROUND AND UPDATE STATISTICS</span></div><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">finish_round</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><div>    <span style="color: #c99cc6;">if</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"finished"</span><span style="color: #dcdcdc;">]:</span></div><div>        <span style="color: #c99cc6;">return</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"finished"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #569cd6;">True</span></div><div>    player_hands = state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"player_hands"</span><span style="color: #dcdcdc;">]</span></div><div>    <span style="color: #82b76c;"># Dealer Blackjack or player Blackjack can end the round immediately.</span></div><div>    natural_exists = <span style="color: #dcdcdc;">(</span></div><div>        is_blackjack<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hand"</span><span style="color: #dcdcdc;">])</span></div><div>        <span style="color: #82c6ff;">or</span> <span style="color: #dcdcaa;">any</span><span style="color: #dcdcdc;">(</span>is_blackjack<span style="color: #dcdcdc;">(</span>hand<span style="color: #dcdcdc;">)</span> <span style="color: #c99cc6;">for</span> hand <span style="color: #82c6ff;">in</span> player_hands<span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">if</span> <span style="color: #82c6ff;">not</span> natural_exists<span style="color: #dcdcdc;">:</span></div><div>        <span style="color: #c99cc6;">if</span> <span style="color: #dcdcaa;">any</span><span style="color: #dcdcdc;">(</span>hand_value<span style="color: #dcdcdc;">(</span>hand<span style="color: #dcdcdc;">)</span> &lt;= <span style="color: #b5cea8;">21</span> <span style="color: #c99cc6;">for</span> hand <span style="color: #82c6ff;">in</span> player_hands<span style="color: #dcdcdc;">):</span></div><div>            dealer_turn<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><div>        <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><div>            <span style="color: #82b76c;"># Reveal the hole card even when all player hands bust.</span></div><div>            reveal_card<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">,</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hand"</span><span style="color: #dcdcdc;">][</span><span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">])</span></div><div>            state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hole_counted"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #569cd6;">True</span></div><div>    <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><div>        <span style="color: #82b76c;"># The dealer's hidden card must be revealed at the end.</span></div><div>        reveal_card<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">,</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hand"</span><span style="color: #dcdcdc;">][</span><span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">])</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hole_counted"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #569cd6;">True</span></div><br><div>    dealer_total = hand_value<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hand"</span><span style="color: #dcdcdc;">])</span></div><div>    dealer_blackjack = is_blackjack<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hand"</span><span style="color: #dcdcdc;">])</span></div><div>    results = <span style="color: #dcdcdc;">[]</span></div><div>    <span style="color: #c99cc6;">for</span> hand <span style="color: #82c6ff;">in</span> player_hands<span style="color: #dcdcdc;">:</span></div><div>        player_total = hand_value<span style="color: #dcdcdc;">(</span>hand<span style="color: #dcdcdc;">)</span></div><div>        player_blackjack = is_blackjack<span style="color: #dcdcdc;">(</span>hand<span style="color: #dcdcdc;">)</span></div><div>        <span style="color: #c99cc6;">if</span> player_total &gt; <span style="color: #b5cea8;">21</span><span style="color: #dcdcdc;">:</span></div><div>            result = <span style="color: #ce9178;">"LOSS"</span></div><div>        <span style="color: #c99cc6;">elif</span> player_blackjack <span style="color: #82c6ff;">and</span> dealer_blackjack<span style="color: #dcdcdc;">:</span></div><div>            result = <span style="color: #ce9178;">"DRAW"</span></div><div>        <span style="color: #c99cc6;">elif</span> player_blackjack<span style="color: #dcdcdc;">:</span></div><div>            result = <span style="color: #ce9178;">"BLACKJACK!"</span></div><div>        <span style="color: #c99cc6;">elif</span> dealer_blackjack<span style="color: #dcdcdc;">:</span></div><div>            result = <span style="color: #ce9178;">"LOSS"</span></div><div>        <span style="color: #c99cc6;">elif</span> dealer_total &gt; <span style="color: #b5cea8;">21</span><span style="color: #dcdcdc;">:</span></div><div>            result = <span style="color: #ce9178;">"WIN"</span></div><div>        <span style="color: #c99cc6;">elif</span> player_total &gt; dealer_total<span style="color: #dcdcdc;">:</span></div><div>            result = <span style="color: #ce9178;">"WIN"</span></div><div>        <span style="color: #c99cc6;">elif</span> player_total &lt; dealer_total<span style="color: #dcdcdc;">:</span></div><div>            result = <span style="color: #ce9178;">"LOSS"</span></div><div>        <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><div>            result = <span style="color: #ce9178;">"DRAW"</span></div><div>        results.append<span style="color: #dcdcdc;">(</span>result<span style="color: #dcdcdc;">)</span></div><div>        <span style="color: #c99cc6;">if</span> result <span style="color: #82c6ff;">in</span> <span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"WIN"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"BLACKJACK!"</span><span style="color: #dcdcdc;">]:</span></div><div>            state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"stats"</span><span style="color: #dcdcdc;">][</span><span style="color: #ce9178;">"wins"</span><span style="color: #dcdcdc;">]</span> += <span style="color: #b5cea8;">1</span></div><div>        <span style="color: #c99cc6;">elif</span> result == <span style="color: #ce9178;">"LOSS"</span><span style="color: #dcdcdc;">:</span></div><div>            state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"stats"</span><span style="color: #dcdcdc;">][</span><span style="color: #ce9178;">"losses"</span><span style="color: #dcdcdc;">]</span> += <span style="color: #b5cea8;">1</span></div><div>        <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><div>            state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"stats"</span><span style="color: #dcdcdc;">][</span><span style="color: #ce9178;">"draws"</span><span style="color: #dcdcdc;">]</span> += <span style="color: #b5cea8;">1</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"stats"</span><span style="color: #dcdcdc;">][</span><span style="color: #ce9178;">"rounds"</span><span style="color: #dcdcdc;">]</span> += <span style="color: #b5cea8;">1</span></div><br><div>    <span style="color: #82b76c;"># Challenge mode: reveal count after a loss.</span></div><div>    <span style="color: #c99cc6;">if</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"mode"</span><span style="color: #dcdcdc;">]</span> == <span style="color: #ce9178;">"challenge"</span><span style="color: #dcdcdc;">:</span></div><div>        <span style="color: #c99cc6;">if</span> <span style="color: #ce9178;">"LOSS"</span> <span style="color: #82c6ff;">in</span> results<span style="color: #dcdcdc;">:</span></div><div>            state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"challenge_reveal"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #569cd6;">True</span></div><div>        <span style="color: #c99cc6;">elif</span> <span style="color: #ce9178;">"WIN"</span> <span style="color: #82c6ff;">in</span> results <span style="color: #82c6ff;">or</span> <span style="color: #ce9178;">"BLACKJACK!"</span> <span style="color: #82c6ff;">in</span> results<span style="color: #dcdcdc;">:</span></div><div>            state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"challenge_reveal"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #569cd6;">False</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">" | "</span>.join<span style="color: #dcdcdc;">(</span></div><div>        <span style="color: #69a5d7;">f</span><span style="color: #ce9178;">"Hand </span><span style="color: #dcdcdc;">{</span>i + <span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">: </span><span style="color: #dcdcdc;">{</span>result<span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">"</span></div><div>        <span style="color: #c99cc6;">for</span> i<span style="color: #dcdcdc;">,</span> result <span style="color: #82c6ff;">in</span> <span style="color: #dcdcaa;">enumerate</span><span style="color: #dcdcdc;">(</span>results<span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #dcdcdc;">)</span></div><br><div><span style="color: #82b76c;"># 8. ADVANCE BETWEEN HANDS</span></div><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">advance_to_next_hand</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><div>    <span style="color: #c99cc6;">for</span> i <span style="color: #82c6ff;">in</span> <span style="color: #dcdcaa;">range</span><span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"active_hand"</span><span style="color: #dcdcdc;">]</span> + <span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">,</span> <span style="color: #dcdcaa;">len</span><span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"player_hands"</span><span style="color: #dcdcdc;">])):</span></div><div>        <span style="color: #c99cc6;">if</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"hand_status"</span><span style="color: #dcdcdc;">][</span>i<span style="color: #dcdcdc;">]</span> == <span style="color: #ce9178;">"playing"</span><span style="color: #dcdcdc;">:</span></div><div>            state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"active_hand"</span><span style="color: #dcdcdc;">]</span> = i</div><div>            state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #69a5d7;">f</span><span style="color: #ce9178;">"Now playing Hand </span><span style="color: #dcdcdc;">{</span>i + <span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">."</span></div><div>            <span style="color: #c99cc6;">return</span></div><div>    finish_round<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><br><div><span style="color: #82b76c;"># 9. HIT</span></div><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">hit</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><div>    state = copy.deepcopy<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">if</span> state <span style="color: #82c6ff;">is</span> <span style="color: #569cd6;">None</span> <span style="color: #82c6ff;">or</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"finished"</span><span style="color: #dcdcdc;">]:</span></div><div>        <span style="color: #c99cc6;">return</span> state</div><div>    index = state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"active_hand"</span><span style="color: #dcdcdc;">]</span></div><div>    <span style="color: #c99cc6;">if</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"hand_status"</span><span style="color: #dcdcdc;">][</span>index<span style="color: #dcdcdc;">]</span> != <span style="color: #ce9178;">"playing"</span><span style="color: #dcdcdc;">:</span></div><div>        <span style="color: #c99cc6;">return</span> state</div><div>    card = draw_card<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">,</span> visible=<span style="color: #569cd6;">True</span><span style="color: #dcdcdc;">)</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"player_hands"</span><span style="color: #dcdcdc;">][</span>index<span style="color: #dcdcdc;">]</span>.append<span style="color: #dcdcdc;">(</span>card<span style="color: #dcdcdc;">)</span></div><div>    total = hand_value<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"player_hands"</span><span style="color: #dcdcdc;">][</span>index<span style="color: #dcdcdc;">])</span></div><div>    <span style="color: #c99cc6;">if</span> total &gt; <span style="color: #b5cea8;">21</span><span style="color: #dcdcdc;">:</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"hand_status"</span><span style="color: #dcdcdc;">][</span>index<span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">"busted"</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #69a5d7;">f</span><span style="color: #ce9178;">"Hand </span><span style="color: #dcdcdc;">{</span>index + <span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">}</span><span style="color: #ce9178;"> busted!"</span></div><div>        advance_to_next_hand<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">elif</span> total == <span style="color: #b5cea8;">21</span><span style="color: #dcdcdc;">:</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"hand_status"</span><span style="color: #dcdcdc;">][</span>index<span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">"stood"</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #69a5d7;">f</span><span style="color: #ce9178;">"Hand </span><span style="color: #dcdcdc;">{</span>index + <span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">}</span><span style="color: #ce9178;"> reached 21!"</span></div><div>        advance_to_next_hand<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #69a5d7;">f</span><span style="color: #ce9178;">"You drew </span><span style="color: #dcdcdc;">{</span>display_card<span style="color: #dcdcdc;">(</span>card<span style="color: #dcdcdc;">)}</span><span style="color: #ce9178;">. Total: </span><span style="color: #dcdcdc;">{</span>total<span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">."</span></div><div>    <span style="color: #c99cc6;">return</span> state</div><br><div><span style="color: #82b76c;"># 10. STAND</span></div><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">stand</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><div>    state = copy.deepcopy<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">if</span> state <span style="color: #82c6ff;">is</span> <span style="color: #569cd6;">None</span> <span style="color: #82c6ff;">or</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"finished"</span><span style="color: #dcdcdc;">]:</span></div><div>        <span style="color: #c99cc6;">return</span> state</div><div>    index = state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"active_hand"</span><span style="color: #dcdcdc;">]</span></div><div>    <span style="color: #c99cc6;">if</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"hand_status"</span><span style="color: #dcdcdc;">][</span>index<span style="color: #dcdcdc;">]</span> != <span style="color: #ce9178;">"playing"</span><span style="color: #dcdcdc;">:</span></div><div>        <span style="color: #c99cc6;">return</span> state</div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"hand_status"</span><span style="color: #dcdcdc;">][</span>index<span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">"stood"</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #69a5d7;">f</span><span style="color: #ce9178;">"You stood on Hand </span><span style="color: #dcdcdc;">{</span>index + <span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">."</span></div><div>    advance_to_next_hand<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">return</span> state</div><br><div><span style="color: #82b76c;"># 11. SPLIT</span></div><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">split</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><div>    state = copy.deepcopy<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">if</span> state <span style="color: #82c6ff;">is</span> <span style="color: #569cd6;">None</span> <span style="color: #82c6ff;">or</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"finished"</span><span style="color: #dcdcdc;">]:</span></div><div>        <span style="color: #c99cc6;">return</span> state</div><div>    index = state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"active_hand"</span><span style="color: #dcdcdc;">]</span></div><div>    hand = state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"player_hands"</span><span style="color: #dcdcdc;">][</span>index<span style="color: #dcdcdc;">]</span></div><br><div>    <span style="color: #82b76c;"># Check that the hand has exactly two cards</span></div><div>    <span style="color: #c99cc6;">if</span> <span style="color: #dcdcaa;">len</span><span style="color: #dcdcdc;">(</span>hand<span style="color: #dcdcdc;">)</span> != <span style="color: #b5cea8;">2</span><span style="color: #dcdcdc;">:</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">"You need exactly two cards to split."</span></div><div>        <span style="color: #c99cc6;">return</span> state</div><br><div>    <span style="color: #82b76c;"># Check that both cards have matching ranks</span></div><div>    <span style="color: #c99cc6;">if</span> hand<span style="color: #dcdcdc;">[</span><span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">][</span><span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">]</span> != hand<span style="color: #dcdcdc;">[</span><span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">][</span><span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">]:</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">"You can only split matching ranks."</span></div><div>        <span style="color: #c99cc6;">return</span> state</div><br><div>    <span style="color: #82b76c;"># Separate the original cards</span></div><div>    first_card = hand<span style="color: #dcdcdc;">[</span><span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">]</span></div><div>    second_card = hand<span style="color: #dcdcdc;">[</span><span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">]</span></div><br><div>    <span style="color: #82b76c;"># Deal one new card to each hand</span></div><div>    first_hand = <span style="color: #dcdcdc;">[</span>first_card<span style="color: #dcdcdc;">,</span> draw_card<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">,</span> visible=<span style="color: #569cd6;">True</span><span style="color: #dcdcdc;">)]</span></div><div>    second_hand = <span style="color: #dcdcdc;">[</span>second_card<span style="color: #dcdcdc;">,</span> draw_card<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">,</span> visible=<span style="color: #569cd6;">True</span><span style="color: #dcdcdc;">)]</span></div><br><div>    <span style="color: #82b76c;"># Replace original hand with the first hand</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"player_hands"</span><span style="color: #dcdcdc;">][</span>index<span style="color: #dcdcdc;">]</span> = first_hand</div><br><div>    <span style="color: #82b76c;"># Insert second hand immediately after it</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"player_hands"</span><span style="color: #dcdcdc;">]</span>.insert<span style="color: #dcdcdc;">(</span>index + <span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">,</span> second_hand<span style="color: #dcdcdc;">)</span></div><br><div>    <span style="color: #82b76c;"># Update hand statuses</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"hand_status"</span><span style="color: #dcdcdc;">][</span>index<span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">"playing"</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"hand_status"</span><span style="color: #dcdcdc;">]</span>.insert<span style="color: #dcdcdc;">(</span>index + <span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"playing"</span><span style="color: #dcdcdc;">)</span></div><br><div>    <span style="color: #82b76c;"># Handle split Aces</span></div><div>    <span style="color: #c99cc6;">if</span> first_card<span style="color: #dcdcdc;">[</span><span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">]</span> == <span style="color: #ce9178;">"A"</span><span style="color: #dcdcdc;">:</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"hand_status"</span><span style="color: #dcdcdc;">][</span>index<span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">"stood"</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"hand_status"</span><span style="color: #dcdcdc;">][</span>index + <span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">"stood"</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">"Split Aces! One card dealt to each hand."</span></div><div>        advance_to_next_hand<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><div>        <span style="color: #c99cc6;">return</span> state</div><br><div>    <span style="color: #82b76c;"># Automatically finish hands that reach 21</span></div><div>    <span style="color: #c99cc6;">for</span> i <span style="color: #82c6ff;">in</span> <span style="color: #dcdcdc;">[</span>index<span style="color: #dcdcdc;">,</span> index + <span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">]:</span></div><div>        <span style="color: #c99cc6;">if</span> hand_value<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"player_hands"</span><span style="color: #dcdcdc;">][</span>i<span style="color: #dcdcdc;">])</span> == <span style="color: #b5cea8;">21</span><span style="color: #dcdcdc;">:</span></div><div>            state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"hand_status"</span><span style="color: #dcdcdc;">][</span>i<span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">"stood"</span></div><br><div>    <span style="color: #82b76c;"># Continue playing the first hand if it is still active</span></div><div>    <span style="color: #c99cc6;">if</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"hand_status"</span><span style="color: #dcdcdc;">][</span>index<span style="color: #dcdcdc;">]</span> == <span style="color: #ce9178;">"playing"</span><span style="color: #dcdcdc;">:</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"active_hand"</span><span style="color: #dcdcdc;">]</span> = index</div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">"Cards split! Play your first hand."</span></div><div>    <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">"First hand reached 21! Play your second hand."</span></div><div>        advance_to_next_hand<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><br><div>    <span style="color: #c99cc6;">return</span> state</div><br><div><span style="color: #82b76c;"># 12. MODE SELECTION</span></div><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">change_mode</span>(<span style="color: #9cdcfe;">state</span>, <span style="color: #9cdcfe;">mode</span>)<span style="color: #dcdcdc;">:</span></div><div>    state = copy.deepcopy<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><div>    state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"mode"</span><span style="color: #dcdcdc;">]</span> = mode</div><div>    <span style="color: #c99cc6;">if</span> mode == <span style="color: #ce9178;">"learning"</span><span style="color: #dcdcdc;">:</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">"Learning Mode activated. Tips and card count are visible."</span></div><div>    <span style="color: #c99cc6;">elif</span> mode == <span style="color: #ce9178;">"blackjack"</span><span style="color: #dcdcdc;">:</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">"Blackjack Mode activated. Card count is visible."</span></div><div>    <span style="color: #c99cc6;">elif</span> mode == <span style="color: #ce9178;">"challenge"</span><span style="color: #dcdcdc;">:</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">]</span> = <span style="color: #ce9178;">"Challenge Mode activated. Can you estimate the count?"</span></div><div>    <span style="color: #c99cc6;">return</span> state</div><br><div><span style="color: #82b76c;"># 13. STRATEGY TIPS</span></div><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">get_strategy_tip</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><br><div>    <span style="color: #c99cc6;">if</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"finished"</span><span style="color: #dcdcdc;">]:</span></div><br><div>        <span style="color: #c99cc6;">return</span> <span style="color: #ce9178;">"Round complete! Start a new game to continue."</span></div><br><div>    hand = state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"player_hands"</span><span style="color: #dcdcdc;">][</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"active_hand"</span><span style="color: #dcdcdc;">]]</span></div><br><div>    total = hand_value<span style="color: #dcdcdc;">(</span>hand<span style="color: #dcdcdc;">)</span></div><br><div>    dealer_card = state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hand"</span><span style="color: #dcdcdc;">][</span><span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">]</span></div><br><div>    dealer_value = card_value<span style="color: #dcdcdc;">(</span>dealer_card<span style="color: #dcdcdc;">)</span></div><br><div>    running = state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"running_count"</span><span style="color: #dcdcdc;">]</span></div><br><div>    true = true_count<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #82b76c;"># BASIC STRATEGY</span></div><div>    <span style="color: #c99cc6;">if</span> total &gt;= <span style="color: #b5cea8;">17</span><span style="color: #dcdcdc;">:</span></div><br><div>        strategy = <span style="color: #ce9178;">"Stand. Hitting risks going over 21."</span></div><br><div>    <span style="color: #c99cc6;">elif</span> total &lt;= <span style="color: #b5cea8;">11</span><span style="color: #dcdcdc;">:</span></div><br><div>        strategy = <span style="color: #ce9178;">"Hit. You have a low risk of busting."</span></div><br><div>    <span style="color: #c99cc6;">elif</span> total == <span style="color: #b5cea8;">12</span> <span style="color: #82c6ff;">and</span> dealer_value <span style="color: #82c6ff;">in</span> <span style="color: #dcdcdc;">[</span><span style="color: #b5cea8;">4</span><span style="color: #dcdcdc;">,</span> <span style="color: #b5cea8;">5</span><span style="color: #dcdcdc;">,</span> <span style="color: #b5cea8;">6</span><span style="color: #dcdcdc;">]:</span></div><br><div>        strategy = <span style="color: #ce9178;">"Stand. The dealer has a weaker upcard."</span></div><br><div>    <span style="color: #c99cc6;">elif</span> <span style="color: #b5cea8;">13</span> &lt;= total &lt;= <span style="color: #b5cea8;">16</span> <span style="color: #82c6ff;">and</span> dealer_value <span style="color: #82c6ff;">in</span> <span style="color: #dcdcdc;">[</span><span style="color: #b5cea8;">2</span><span style="color: #dcdcdc;">,</span> <span style="color: #b5cea8;">3</span><span style="color: #dcdcdc;">,</span> <span style="color: #b5cea8;">4</span><span style="color: #dcdcdc;">,</span> <span style="color: #b5cea8;">5</span><span style="color: #dcdcdc;">,</span> <span style="color: #b5cea8;">6</span><span style="color: #dcdcdc;">]:</span></div><br><div>        strategy = <span style="color: #ce9178;">"Stand. Let the dealer take the risk."</span></div><br><div>    <span style="color: #c99cc6;">elif</span> <span style="color: #b5cea8;">12</span> &lt;= total &lt;= <span style="color: #b5cea8;">16</span><span style="color: #dcdcdc;">:</span></div><br><div>        strategy = <span style="color: #ce9178;">"Hit. The dealer has a strong upcard."</span></div><br><div>    <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><br><div>        strategy = <span style="color: #ce9178;">"Consider your total and the dealer's upcard."</span></div><div>    <span style="color: #82b76c;"># RUNNING COUNT</span></div><div>    <span style="color: #c99cc6;">if</span> running &gt; <span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">:</span></div><br><div>        count_status = <span style="color: #ce9178;">"Positive: More low cards have been played."</span></div><br><div>    <span style="color: #c99cc6;">elif</span> running &lt; <span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">:</span></div><br><div>        count_status = <span style="color: #ce9178;">"Negative: More high cards have been played."</span></div><br><div>    <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><br><div>        count_status = <span style="color: #ce9178;">"Neutral: High and low cards are balanced."</span></div><div>    <span style="color: #82b76c;"># TRUE COUNT</span></div><div>    <span style="color: #c99cc6;">if</span> true &gt;= <span style="color: #b5cea8;">2</span><span style="color: #dcdcdc;">:</span></div><br><div>        count_effect = <span style="color: #ce9178;">"Player-favourable: More high cards remain."</span></div><br><div>    <span style="color: #c99cc6;">elif</span> true &lt;= <span style="color: #b5cea8;">-2</span><span style="color: #dcdcdc;">:</span></div><br><div>        count_effect = <span style="color: #ce9178;">"Dealer-favourable: More low cards remain."</span></div><br><div>    <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><br><div>        count_effect = <span style="color: #ce9178;">"Neutral: No significant count advantage."</span></div><div>    <span style="color: #82b76c;"># COUNT AND YOUR DECISION</span></div><div>    <span style="color: #c99cc6;">if</span> <span style="color: #b5cea8;">12</span> &lt;= total &lt;= <span style="color: #b5cea8;">16</span><span style="color: #dcdcdc;">:</span></div><br><div>        <span style="color: #c99cc6;">if</span> true &gt;= <span style="color: #b5cea8;">2</span><span style="color: #dcdcdc;">:</span></div><br><div>            decision = <span style="color: #dcdcdc;">(</span></div><br><div>                <span style="color: #ce9178;">"More high cards remain, increasing your bust risk. "</span></div><br><div>                <span style="color: #ce9178;">"Some close decisions may favour standing."</span></div><br><div>            <span style="color: #dcdcdc;">)</span></div><br><div>        <span style="color: #c99cc6;">elif</span> true &lt;= <span style="color: #b5cea8;">-2</span><span style="color: #dcdcdc;">:</span></div><br><div>            decision = <span style="color: #dcdcdc;">(</span></div><br><div>                <span style="color: #ce9178;">"More low cards remain, potentially making hitting "</span></div><br><div>                <span style="color: #ce9178;">"less risky."</span></div><br><div>            <span style="color: #dcdcdc;">)</span></div><br><div>        <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><br><div>            decision = <span style="color: #ce9178;">"Follow basic strategy for your hand."</span></div><br><div>    <span style="color: #c99cc6;">elif</span> total &lt;= <span style="color: #b5cea8;">11</span><span style="color: #dcdcdc;">:</span></div><br><div>        decision = <span style="color: #dcdcdc;">(</span></div><br><div>            <span style="color: #ce9178;">"Hitting is generally safe. A positive count means "</span></div><br><div>            <span style="color: #ce9178;">"more high cards are available."</span></div><br><div>        <span style="color: #dcdcdc;">)</span></div><br><div>    <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><br><div>        decision = <span style="color: #dcdcdc;">(</span></div><br><div>            <span style="color: #ce9178;">"Stick with basic strategy. The count rarely changes "</span></div><br><div>            <span style="color: #ce9178;">"your decision on strong totals."</span></div><br><div>        <span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #82b76c;"># DISPLAY</span></div><div>    <span style="color: #c99cc6;">return</span> <span style="color: #69a5d7;">f</span><span style="color: #ce9178;">"""</span></div><br><div><span style="color: #ce9178;">    &lt;h3&gt;&#127919; Your Decision&lt;/h3&gt;</span></div><br><div><span style="color: #ce9178;">    &lt;p&gt;&lt;b&gt;Your Hand:&lt;/b&gt; </span><span style="color: #dcdcdc;">{</span>total<span style="color: #dcdcdc;">}</span><span style="color: #ce9178;"> |</span></div><br><div><span style="color: #ce9178;">    &lt;b&gt;Dealer:&lt;/b&gt; </span><span style="color: #dcdcdc;">{</span>display_card<span style="color: #dcdcdc;">(</span>dealer_card<span style="color: #dcdcdc;">)}</span><span style="color: #ce9178;">&lt;/p&gt;</span></div><br><div><span style="color: #ce9178;">    &lt;p&gt;</span><span style="color: #dcdcdc;">{</span>strategy<span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">&lt;/p&gt;</span></div><br><div><span style="color: #ce9178;">    &lt;hr&gt;</span></div><br><div><span style="color: #ce9178;">    &lt;h3&gt;&#127183; Card Counting&lt;/h3&gt;</span></div><br><div><span style="color: #ce9178;">    &lt;p&gt;&lt;b&gt;Running Count:&lt;/b&gt; </span><span style="color: #dcdcdc;">{</span>running<span style="color: #b5cea8;">:+d</span><span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">&lt;/p&gt;</span></div><br><div><span style="color: #ce9178;">    &lt;p&gt;</span><span style="color: #dcdcdc;">{</span>count_status<span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">&lt;/p&gt;</span></div><br><div><span style="color: #ce9178;">    &lt;p&gt;&lt;b&gt;True Count:&lt;/b&gt; </span><span style="color: #dcdcdc;">{</span>true<span style="color: #b5cea8;">:+.1f</span><span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">&lt;/p&gt;</span></div><br><div><span style="color: #ce9178;">    &lt;p&gt;</span><span style="color: #dcdcdc;">{</span>count_effect<span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">&lt;/p&gt;</span></div><br><div><span style="color: #ce9178;">    &lt;hr&gt;</span></div><br><div><span style="color: #ce9178;">    &lt;h3&gt;&#129504; How Does This Affect Your Decision?&lt;/h3&gt;</span></div><br><div><span style="color: #ce9178;">    &lt;p&gt;</span><span style="color: #dcdcdc;">{</span>decision<span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">&lt;/p&gt;</span></div><br><div><span style="color: #ce9178;">    &lt;hr&gt;</span></div><br><div><span style="color: #ce9178;">    &lt;p&gt;&lt;b&gt;Hi-Lo:&lt;/b&gt; 2�6 = +1 | 7�9 = 0 | 10�A = -1&lt;/p&gt;</span></div><br><div><span style="color: #ce9178;">    """</span></div><br><div><span style="color: #82b76c;"># 14. UPDATE THE GAME DISPLAY</span></div><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">update_display</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><div>    <span style="color: #c99cc6;">if</span> state <span style="color: #82c6ff;">is</span> <span style="color: #569cd6;">None</span><span style="color: #dcdcdc;">:</span></div><div>        state = create_initial_state<span style="color: #dcdcdc;">()</span></div><div>    <span style="color: #82b76c;"># DEALER DISPLAY</span></div><div>    <span style="color: #c99cc6;">if</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"finished"</span><span style="color: #dcdcdc;">]:</span></div><div>        dealer_display = display_hand<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hand"</span><span style="color: #dcdcdc;">])</span></div><div>        dealer_total = hand_value<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hand"</span><span style="color: #dcdcdc;">])</span></div><div>        dealer_html = <span style="color: #69a5d7;">f</span><span style="color: #ce9178;">"""</span></div><div><span style="color: #ce9178;">        &lt;div class=</span>"<span style="color: #ce9178;">hand</span>"<span style="color: #ce9178;">&gt;</span></div><div><span style="color: #ce9178;">            &lt;h3&gt;Dealer's Hand&lt;/h3&gt;</span></div><div><span style="color: #ce9178;">            &lt;div class=</span>"<span style="color: #ce9178;">cards</span>"<span style="color: #ce9178;">&gt;</span><span style="color: #dcdcdc;">{</span>dealer_display<span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">&lt;/div&gt;</span></div><div><span style="color: #ce9178;">            &lt;p&gt;Total: </span><span style="color: #dcdcdc;">{</span>dealer_total<span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">&lt;/p&gt;</span></div><div><span style="color: #ce9178;">        &lt;/div&gt;</span></div><div><span style="color: #ce9178;">        """</span></div><div>    <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><div>        visible_card = display_card<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"dealer_hand"</span><span style="color: #dcdcdc;">][</span><span style="color: #b5cea8;">0</span><span style="color: #dcdcdc;">])</span></div><div>        dealer_html = <span style="color: #69a5d7;">f</span><span style="color: #ce9178;">"""</span></div><div><span style="color: #ce9178;">        &lt;div class=</span>"<span style="color: #ce9178;">hand</span>"<span style="color: #ce9178;">&gt;</span></div><div><span style="color: #ce9178;">            &lt;h3&gt;Dealer's Hand&lt;/h3&gt;</span></div><div><span style="color: #ce9178;">            &lt;div class=</span>"<span style="color: #ce9178;">cards</span>"<span style="color: #ce9178;">&gt;</span><span style="color: #dcdcdc;">{</span>visible_card<span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">&#12288;&#127136;&lt;/div&gt;</span></div><div><span style="color: #ce9178;">            &lt;p&gt;One card hidden&lt;/p&gt;</span></div><div><span style="color: #ce9178;">        &lt;/div&gt;</span></div><div><span style="color: #ce9178;">        """</span></div><div>    <span style="color: #82b76c;"># PLAYER DISPLAY</span></div><div>    player_html = <span style="color: #ce9178;">""</span></div><div>    <span style="color: #c99cc6;">for</span> i<span style="color: #dcdcdc;">,</span> hand <span style="color: #82c6ff;">in</span> <span style="color: #dcdcaa;">enumerate</span><span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"player_hands"</span><span style="color: #dcdcdc;">]):</span></div><div>        total = hand_value<span style="color: #dcdcdc;">(</span>hand<span style="color: #dcdcdc;">)</span></div><div>        status = state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"hand_status"</span><span style="color: #dcdcdc;">][</span>i<span style="color: #dcdcdc;">]</span></div><div>        <span style="color: #c99cc6;">if</span> status == <span style="color: #ce9178;">"busted"</span><span style="color: #dcdcdc;">:</span></div><div>            status_text = <span style="color: #ce9178;">"BUSTED"</span></div><div>        <span style="color: #c99cc6;">elif</span> status == <span style="color: #ce9178;">"stood"</span><span style="color: #dcdcdc;">:</span></div><div>            status_text = <span style="color: #ce9178;">"STOOD"</span></div><div>        <span style="color: #c99cc6;">elif</span> i == state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"active_hand"</span><span style="color: #dcdcdc;">]</span> <span style="color: #82c6ff;">and</span> <span style="color: #82c6ff;">not</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"finished"</span><span style="color: #dcdcdc;">]:</span></div><div>            status_text = <span style="color: #ce9178;">"YOUR TURN"</span></div><div>        <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><div>            status_text = <span style="color: #ce9178;">"WAITING"</span></div><div>        player_html += <span style="color: #69a5d7;">f</span><span style="color: #ce9178;">"""</span></div><div><span style="color: #ce9178;">        &lt;div class=</span>"<span style="color: #ce9178;">hand</span>"<span style="color: #ce9178;">&gt;</span></div><div><span style="color: #ce9178;">            &lt;h3&gt;Player Hand </span><span style="color: #dcdcdc;">{</span>i + <span style="color: #b5cea8;">1</span><span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">&lt;/h3&gt;</span></div><div><span style="color: #ce9178;">            &lt;div class=</span>"<span style="color: #ce9178;">cards</span>"<span style="color: #ce9178;">&gt;</span><span style="color: #dcdcdc;">{</span>display_hand<span style="color: #dcdcdc;">(</span>hand<span style="color: #dcdcdc;">)}</span><span style="color: #ce9178;">&lt;/div&gt;</span></div><div><span style="color: #ce9178;">            &lt;p&gt;Total: </span><span style="color: #dcdcdc;">{</span>total<span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">&lt;/p&gt;</span></div><div><span style="color: #ce9178;">            &lt;p class=</span>"<span style="color: #ce9178;">hand-status</span>"<span style="color: #ce9178;">&gt;</span><span style="color: #dcdcdc;">{</span>status_text<span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">&lt;/p&gt;</span></div><div><span style="color: #ce9178;">        &lt;/div&gt;</span></div><div><span style="color: #ce9178;">        """</span></div><div>    game_html = <span style="color: #69a5d7;">f</span><span style="color: #ce9178;">"""</span></div><div><span style="color: #ce9178;">    &lt;div class=</span>"<span style="color: #ce9178;">game-board</span>"<span style="color: #ce9178;">&gt;</span></div><div><span style="color: #ce9178;">        </span><span style="color: #dcdcdc;">{</span>dealer_html<span style="color: #dcdcdc;">}</span></div><div><span style="color: #ce9178;">        &lt;hr&gt;</span></div><div><span style="color: #ce9178;">        &lt;h2&gt;Your Hands&lt;/h2&gt;</span></div><div><span style="color: #ce9178;">        </span><span style="color: #dcdcdc;">{</span>player_html<span style="color: #dcdcdc;">}</span></div><div><span style="color: #ce9178;">    &lt;/div&gt;</span></div><div><span style="color: #ce9178;">    """</span></div><div>    <span style="color: #82b76c;"># STATISTICS</span></div><div>    stats = state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"stats"</span><span style="color: #dcdcdc;">]</span></div><div>    stats_html = <span style="color: #69a5d7;">f</span><span style="color: #ce9178;">"""</span></div><div><span style="color: #ce9178;">    &lt;div class=</span>"<span style="color: #ce9178;">stats</span>"<span style="color: #ce9178;">&gt;</span></div><div><span style="color: #ce9178;">        &lt;div class=</span>"<span style="color: #ce9178;">stat-box</span>"<span style="color: #ce9178;">&gt;</span></div><div><span style="color: #ce9178;">            &lt;h2&gt;</span><span style="color: #dcdcdc;">{</span>stats<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">'rounds'</span><span style="color: #dcdcdc;">]}</span><span style="color: #ce9178;">&lt;/h2&gt;</span></div><div><span style="color: #ce9178;">            &lt;p&gt;Rounds&lt;/p&gt;</span></div><div><span style="color: #ce9178;">        &lt;/div&gt;</span></div><div><span style="color: #ce9178;">        &lt;div class=</span>"<span style="color: #ce9178;">stat-box</span>"<span style="color: #ce9178;">&gt;</span></div><div><span style="color: #ce9178;">            &lt;h2&gt;</span><span style="color: #dcdcdc;">{</span>stats<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">'wins'</span><span style="color: #dcdcdc;">]}</span><span style="color: #ce9178;">&lt;/h2&gt;</span></div><div><span style="color: #ce9178;">            &lt;p&gt;Wins&lt;/p&gt;</span></div><div><span style="color: #ce9178;">        &lt;/div&gt;</span></div><div><span style="color: #ce9178;">        &lt;div class=</span>"<span style="color: #ce9178;">stat-box</span>"<span style="color: #ce9178;">&gt;</span></div><div><span style="color: #ce9178;">            &lt;h2&gt;</span><span style="color: #dcdcdc;">{</span>stats<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">'losses'</span><span style="color: #dcdcdc;">]}</span><span style="color: #ce9178;">&lt;/h2&gt;</span></div><div><span style="color: #ce9178;">            &lt;p&gt;Losses&lt;/p&gt;</span></div><div><span style="color: #ce9178;">        &lt;/div&gt;</span></div><div><span style="color: #ce9178;">        &lt;div class=</span>"<span style="color: #ce9178;">stat-box</span>"<span style="color: #ce9178;">&gt;</span></div><div><span style="color: #ce9178;">            &lt;h2&gt;</span><span style="color: #dcdcdc;">{</span>stats<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">'draws'</span><span style="color: #dcdcdc;">]}</span><span style="color: #ce9178;">&lt;/h2&gt;</span></div><div><span style="color: #ce9178;">            &lt;p&gt;Draws&lt;/p&gt;</span></div><div><span style="color: #ce9178;">        &lt;/div&gt;</span></div><div><span style="color: #ce9178;">    &lt;/div&gt;</span></div><div><span style="color: #ce9178;">    """</span></div><div>    <span style="color: #82b76c;"># CARD COUNT DISPLAY</span></div><div>    mode = state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"mode"</span><span style="color: #dcdcdc;">]</span></div><div>    show_count = <span style="color: #dcdcdc;">(</span></div><div>        mode <span style="color: #82c6ff;">in</span> <span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"learning"</span><span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"blackjack"</span><span style="color: #dcdcdc;">]</span></div><div>        <span style="color: #82c6ff;">or</span> <span style="color: #dcdcdc;">(</span></div><div>            mode == <span style="color: #ce9178;">"challenge"</span></div><div>            <span style="color: #82c6ff;">and</span> state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"challenge_reveal"</span><span style="color: #dcdcdc;">]</span></div><div>        <span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">if</span> show_count<span style="color: #dcdcdc;">:</span></div><div>        running = state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"running_count"</span><span style="color: #dcdcdc;">]</span></div><div>        true = true_count<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><div>        count_html = <span style="color: #69a5d7;">f</span><span style="color: #ce9178;">"""</span></div><div><span style="color: #ce9178;">        &lt;div class=</span>"<span style="color: #ce9178;">count-panel</span>"<span style="color: #ce9178;">&gt;</span></div><div><span style="color: #ce9178;">            &lt;h2&gt;&#127183; Card Count&lt;/h2&gt;</span></div><div><span style="color: #ce9178;">            &lt;div class=</span>"<span style="color: #ce9178;">count-number</span>"<span style="color: #ce9178;">&gt;</span></div><div><span style="color: #ce9178;">                </span><span style="color: #dcdcdc;">{</span>running<span style="color: #dcdcdc;">}</span></div><div><span style="color: #ce9178;">            &lt;/div&gt;</span></div><div><span style="color: #ce9178;">            &lt;p&gt;Running Count&lt;/p&gt;</span></div><div><span style="color: #ce9178;">            &lt;h3&gt;True Count: </span><span style="color: #dcdcdc;">{</span>true<span style="color: #dcdcdc;">}</span><span style="color: #ce9178;">&lt;/h3&gt;</span></div><div><span style="color: #ce9178;">        &lt;/div&gt;</span></div><div><span style="color: #ce9178;">        """</span></div><div>    <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><div>        count_html = <span style="color: #ce9178;">"""</span></div><div><span style="color: #ce9178;">        &lt;div class="count-panel"&gt;</span></div><div><span style="color: #ce9178;">            &lt;h2&gt;&#128274; Card Count Hidden&lt;/h2&gt;</span></div><div><span style="color: #ce9178;">            &lt;p&gt;Keep track of the cards yourself!&lt;/p&gt;</span></div><div><span style="color: #ce9178;">            &lt;p&gt;The count will be revealed when you lose.&lt;/p&gt;</span></div><div><span style="color: #ce9178;">        &lt;/div&gt;</span></div><div><span style="color: #ce9178;">        """</span></div><div>    <span style="color: #82b76c;"># LEARNING TIPS</span></div><div>    <span style="color: #c99cc6;">if</span> mode == <span style="color: #ce9178;">"learning"</span><span style="color: #dcdcdc;">:</span></div><div>        tips_html = <span style="color: #69a5d7;">f</span><span style="color: #ce9178;">"""</span></div><div><span style="color: #ce9178;">        &lt;div class=</span>"<span style="color: #ce9178;">tips-panel</span>"<span style="color: #ce9178;">&gt;</span></div><div><span style="color: #ce9178;">            &lt;h2&gt;&#129504; Strategy &amp; Counting Assistant&lt;/h2&gt;</span></div><div><span style="color: #ce9178;">            </span><span style="color: #dcdcdc;">{</span>get_strategy_tip<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)}</span></div><div><span style="color: #ce9178;">        &lt;/div&gt;</span></div><div><span style="color: #ce9178;">        """</span></div><div>    <span style="color: #c99cc6;">else</span><span style="color: #dcdcdc;">:</span></div><div>        tips_html = <span style="color: #ce9178;">""</span></div><br><div>    <span style="color: #c99cc6;">return</span> <span style="color: #dcdcdc;">(</span></div><div>        game_html<span style="color: #dcdcdc;">,</span></div><div>        state<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"message"</span><span style="color: #dcdcdc;">],</span></div><div>        stats_html<span style="color: #dcdcdc;">,</span></div><div>        count_html<span style="color: #dcdcdc;">,</span></div><div>        tips_html</div><div>    <span style="color: #dcdcdc;">)</span></div><br><div><span style="color: #82b76c;"># 15. GRADIO CALLBACKS</span></div><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">refresh</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><div>    game<span style="color: #dcdcdc;">,</span> message<span style="color: #dcdcdc;">,</span> stats<span style="color: #dcdcdc;">,</span> count<span style="color: #dcdcdc;">,</span> tips = update_display<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">return</span> state<span style="color: #dcdcdc;">,</span> game<span style="color: #dcdcdc;">,</span> message<span style="color: #dcdcdc;">,</span> stats<span style="color: #dcdcdc;">,</span> count<span style="color: #dcdcdc;">,</span> tips</div><br><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">start_game</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><div>    new_state = new_game<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">return</span> refresh<span style="color: #dcdcdc;">(</span>new_state<span style="color: #dcdcdc;">)</span></div><br><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">action_hit</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><div>    <span style="color: #c99cc6;">return</span> refresh<span style="color: #dcdcdc;">(</span>hit<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">))</span></div><br><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">action_stand</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><div>    <span style="color: #c99cc6;">return</span> refresh<span style="color: #dcdcdc;">(</span>stand<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">))</span></div><br><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">action_split</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><div>    new_state = split<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">)</span></div><div>    game<span style="color: #dcdcdc;">,</span> message<span style="color: #dcdcdc;">,</span> stats<span style="color: #dcdcdc;">,</span> count<span style="color: #dcdcdc;">,</span> tips = update_display<span style="color: #dcdcdc;">(</span>new_state<span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">return</span> <span style="color: #dcdcdc;">(</span></div><div>        new_state<span style="color: #dcdcdc;">,</span></div><div>        game<span style="color: #dcdcdc;">,</span></div><div>        message<span style="color: #dcdcdc;">,</span></div><div>        stats<span style="color: #dcdcdc;">,</span></div><div>        count<span style="color: #dcdcdc;">,</span></div><div>        tips</div><div>    <span style="color: #dcdcdc;">)</span></div><br><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">learning_mode</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><div>    <span style="color: #c99cc6;">return</span> refresh<span style="color: #dcdcdc;">(</span>change_mode<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"learning"</span><span style="color: #dcdcdc;">))</span></div><br><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">blackjack_mode</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><div>    <span style="color: #c99cc6;">return</span> refresh<span style="color: #dcdcdc;">(</span>change_mode<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"blackjack"</span><span style="color: #dcdcdc;">))</span></div><br><div><span style="color: #69a5d7;">def</span> <span style="color: #dcdcaa;">challenge_mode</span>(<span style="color: #9cdcfe;">state</span>)<span style="color: #dcdcdc;">:</span></div><div>    <span style="color: #c99cc6;">return</span> refresh<span style="color: #dcdcdc;">(</span>change_mode<span style="color: #dcdcdc;">(</span>state<span style="color: #dcdcdc;">,</span> <span style="color: #ce9178;">"challenge"</span><span style="color: #dcdcdc;">))</span></div><br><div><span style="color: #82b76c;"># 16. CUSTOM DESIGN</span></div><div>custom_css = <span style="color: #ce9178;">"""</span></div><div><span style="color: #ce9178;">body {</span></div><div><span style="color: #ce9178;">    background: #101b18;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">.gradio-container {</span></div><div><span style="color: #ce9178;">    background: #101b18 !important;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">/* MAIN GAME BOARD */</span></div><div><span style="color: #ce9178;">.game-board {</span></div><div><span style="color: #ce9178;">    background: #14523e;</span></div><div><span style="color: #ce9178;">    color: white;</span></div><div><span style="color: #ce9178;">    padding: 25px;</span></div><div><span style="color: #ce9178;">    border-radius: 15px;</span></div><div><span style="color: #ce9178;">    min-height: 250px;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">.hand {</span></div><div><span style="color: #ce9178;">    background: #1d684e;</span></div><div><span style="color: #ce9178;">    border-radius: 12px;</span></div><div><span style="color: #ce9178;">    padding: 15px;</span></div><div><span style="color: #ce9178;">    margin: 12px 0;</span></div><div><span style="color: #ce9178;">    color: white;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">.cards {</span></div><div><span style="color: #ce9178;">    background: white;</span></div><div><span style="color: #ce9178;">    color: #111;</span></div><div><span style="color: #ce9178;">    padding: 12px;</span></div><div><span style="color: #ce9178;">    border-radius: 8px;</span></div><div><span style="color: #ce9178;">    font-size: 30px;</span></div><div><span style="color: #ce9178;">    font-weight: bold;</span></div><div><span style="color: #ce9178;">    display: inline-block;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">.hand-status {</span></div><div><span style="color: #ce9178;">    font-weight: bold;</span></div><div><span style="color: #ce9178;">    color: #ffe08a;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">/* STATISTICS PANEL */</span></div><div><span style="color: #ce9178;">.stats {</span></div><div><span style="color: #ce9178;">    display: flex;</span></div><div><span style="color: #ce9178;">    gap: 12px;</span></div><div><span style="color: #ce9178;">    flex-wrap: wrap;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">.stat-box {</span></div><div><span style="color: #ce9178;">    flex: 1;</span></div><div><span style="color: #ce9178;">    min-width: 75px;</span></div><div><span style="color: #ce9178;">    background: #183d35;</span></div><div><span style="color: #ce9178;">    color: white !important;</span></div><div><span style="color: #ce9178;">    padding: 15px;</span></div><div><span style="color: #ce9178;">    text-align: center;</span></div><div><span style="color: #ce9178;">    border-radius: 12px;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">.stat-box h2 {</span></div><div><span style="color: #ce9178;">    margin: 0;</span></div><div><span style="color: #ce9178;">    font-size: 27px;</span></div><div><span style="color: #ce9178;">    color: #ffe08a !important;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">.stat-box p {</span></div><div><span style="color: #ce9178;">    color: white !important;</span></div><div><span style="color: #ce9178;">    font-weight: bold;</span></div><div><span style="color: #ce9178;">    margin-bottom: 0;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">/* CARD COUNT PANEL */</span></div><div><span style="color: #ce9178;">.count-panel {</span></div><div><span style="color: #ce9178;">    background: #183d35;</span></div><div><span style="color: #ce9178;">    color: white;</span></div><div><span style="color: #ce9178;">    padding: 20px;</span></div><div><span style="color: #ce9178;">    border-radius: 12px;</span></div><div><span style="color: #ce9178;">    text-align: center;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">.count-number {</span></div><div><span style="color: #ce9178;">    font-size: 48px;</span></div><div><span style="color: #ce9178;">    font-weight: bold;</span></div><div><span style="color: #ce9178;">    color: #ffe08a;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">/* LEARNING AND STRATEGY TIPS */</span></div><div><span style="color: #ce9178;">.tips-panel {</span></div><div><span style="color: #ce9178;">    background: #183d35;</span></div><div><span style="color: #ce9178;">    color: white !important;</span></div><div><span style="color: #ce9178;">    padding: 20px;</span></div><div><span style="color: #ce9178;">    border-radius: 12px;</span></div><div><span style="color: #ce9178;">    margin-top: 12px;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">.tips-panel h2,</span></div><div><span style="color: #ce9178;">.tips-panel h3 {</span></div><div><span style="color: #ce9178;">    color: #ffe08a !important;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">.tips-panel p {</span></div><div><span style="color: #ce9178;">    color: white !important;</span></div><div><span style="color: #ce9178;">    font-weight: 500;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">/* MODE BUTTONS */</span></div><div><span style="color: #ce9178;">.mode-button button {</span></div><div><span style="color: #ce9178;">    background: #183d35 !important;</span></div><div><span style="color: #ce9178;">    color: white !important;</span></div><div><span style="color: #ce9178;">    border: 1px solid #4d806c !important;</span></div><div><span style="color: #ce9178;">    font-weight: bold !important;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">.mode-button button:hover {</span></div><div><span style="color: #ce9178;">    background: #28644e !important;</span></div><div><span style="color: #ce9178;">}</span></div><div><span style="color: #ce9178;">"""</span></div><br><div><span style="color: #82b76c;"># 17. BUILD THE APPLICATION</span></div><div><span style="color: #c99cc6;">with</span> gr.Blocks<span style="color: #dcdcdc;">(</span></div><div>    title=<span style="color: #ce9178;">"Blackjack: The Ultimate Simulator"</span><span style="color: #dcdcdc;">,</span></div><div>    css=custom_css<span style="color: #dcdcdc;">,</span></div><div>    theme=gr.themes.Soft<span style="color: #dcdcdc;">()</span></div><div><span style="color: #dcdcdc;">)</span> <span style="color: #c99cc6;">as</span> demo<span style="color: #dcdcdc;">:</span></div><div>    state = gr.State<span style="color: #dcdcdc;">(</span>create_initial_state<span style="color: #dcdcdc;">())</span></div><div>    gr.Markdown<span style="color: #dcdcdc;">(</span></div><div>        <span style="color: #ce9178;">"""</span></div><div>        # &#9824; BLACKJACK: THE ULTIMATE SIMULATOR &#9830;</div><div>        Welcome to the table.</div><div>        Play Blackjack, practise strategy, and learn the</div><div>        mathematics behind the game.</div><div>        <span style="color: #ce9178;">"""</span></div><div>    <span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #82b76c;"># GAME MODES</span></div><div>    gr.Markdown<span style="color: #dcdcdc;">(</span><span style="color: #ce9178;">"</span>## Select Your Game Mode<span style="color: #ce9178;">"</span><span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">with</span> gr.Row<span style="color: #dcdcdc;">():</span></div><div>        learning_button = gr.Button<span style="color: #dcdcdc;">(</span></div><div>            <span style="color: #ce9178;">"&#129504; Learning Mode"</span><span style="color: #dcdcdc;">,</span></div><div>            elem_classes=<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"mode-button"</span><span style="color: #dcdcdc;">]</span></div><div>        <span style="color: #dcdcdc;">)</span></div><div>        blackjack_button = gr.Button<span style="color: #dcdcdc;">(</span></div><div>            <span style="color: #ce9178;">"&#9824; Blackjack Mode"</span><span style="color: #dcdcdc;">,</span></div><div>            elem_classes=<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"mode-button"</span><span style="color: #dcdcdc;">]</span></div><div>        <span style="color: #dcdcdc;">)</span></div><div>        challenge_button = gr.Button<span style="color: #dcdcdc;">(</span></div><div>            <span style="color: #ce9178;">"&#127942; Challenge Mode"</span><span style="color: #dcdcdc;">,</span></div><div>            elem_classes=<span style="color: #dcdcdc;">[</span><span style="color: #ce9178;">"mode-button"</span><span style="color: #dcdcdc;">]</span></div><div>        <span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #82b76c;"># MAIN GAME</span></div><div>    gr.Markdown<span style="color: #dcdcdc;">(</span><span style="color: #ce9178;">"</span>## Your Table<span style="color: #ce9178;">"</span><span style="color: #dcdcdc;">)</span></div><div>    game_display = gr.HTML<span style="color: #dcdcdc;">()</span></div><div>    message_display = gr.Markdown<span style="color: #dcdcdc;">(</span></div><div>        <span style="color: #ce9178;">"</span>Welcome! Start a new game.<span style="color: #ce9178;">"</span></div><div>    <span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #c99cc6;">with</span> gr.Row<span style="color: #dcdcdc;">():</span></div><div>        new_button = gr.Button<span style="color: #dcdcdc;">(</span></div><div>            <span style="color: #ce9178;">"New Game"</span><span style="color: #dcdcdc;">,</span></div><div>            variant=<span style="color: #ce9178;">"primary"</span></div><div>        <span style="color: #dcdcdc;">)</span></div><div>        hit_button = gr.Button<span style="color: #dcdcdc;">(</span><span style="color: #ce9178;">"Hit"</span><span style="color: #dcdcdc;">)</span></div><div>        stand_button = gr.Button<span style="color: #dcdcdc;">(</span><span style="color: #ce9178;">"Stand"</span><span style="color: #dcdcdc;">)</span></div><div>        split_button = gr.Button<span style="color: #dcdcdc;">(</span><span style="color: #ce9178;">"Split"</span><span style="color: #dcdcdc;">)</span></div><div>    <span style="color: #82b76c;"># COUNT AND LEARNING PANELS</span></div><div>    <span style="color: #c99cc6;">with</span> gr.Row<span style="color: #dcdcdc;">():</span></div><div>        <span style="color: #c99cc6;">with</span> gr.Column<span style="color: #dcdcdc;">():</span></div><div>            count_display = gr.HTML<span style="color: #dcdcdc;">()</span></div><div>        <span style="color: #c99cc6;">with</span> gr.Column<span style="color: #dcdcdc;">():</span></div><div>            tips_display = gr.HTML<span style="color: #dcdcdc;">()</span></div><div>    <span style="color: #82b76c;"># STATISTICS</span></div><div>    gr.Markdown<span style="color: #dcdcdc;">(</span><span style="color: #ce9178;">"</span>## &#128202; Your Statistics<span style="color: #ce9178;">"</span><span style="color: #dcdcdc;">)</span></div><div>    stats_display = gr.HTML<span style="color: #dcdcdc;">()</span></div><br><div>    <span style="color: #82b76c;"># BUTTON CONNECTIONS</span></div><div>    outputs = <span style="color: #dcdcdc;">[</span></div><div>        state<span style="color: #dcdcdc;">,</span></div><div>        game_display<span style="color: #dcdcdc;">,</span></div><div>        message_display<span style="color: #dcdcdc;">,</span></div><div>        stats_display<span style="color: #dcdcdc;">,</span></div><div>        count_display<span style="color: #dcdcdc;">,</span></div><div>        tips_display</div><div>    <span style="color: #dcdcdc;">]</span></div><div>    demo.load<span style="color: #dcdcdc;">(</span></div><div>        fn=start_game<span style="color: #dcdcdc;">,</span></div><div>        inputs=<span style="color: #dcdcdc;">[</span>state<span style="color: #dcdcdc;">],</span></div><div>        outputs=outputs</div><div>    <span style="color: #dcdcdc;">)</span></div><div>    new_button.click<span style="color: #dcdcdc;">(</span></div><div>        fn=start_game<span style="color: #dcdcdc;">,</span></div><div>        inputs=<span style="color: #dcdcdc;">[</span>state<span style="color: #dcdcdc;">],</span></div><div>        outputs=outputs</div><div>    <span style="color: #dcdcdc;">)</span></div><div>    hit_button.click<span style="color: #dcdcdc;">(</span></div><div>        fn=action_hit<span style="color: #dcdcdc;">,</span></div><div>        inputs=<span style="color: #dcdcdc;">[</span>state<span style="color: #dcdcdc;">],</span></div><div>        outputs=outputs</div><div>    <span style="color: #dcdcdc;">)</span></div><div>    stand_button.click<span style="color: #dcdcdc;">(</span></div><div>        fn=action_stand<span style="color: #dcdcdc;">,</span></div><div>        inputs=<span style="color: #dcdcdc;">[</span>state<span style="color: #dcdcdc;">],</span></div><div>        outputs=outputs</div><div>    <span style="color: #dcdcdc;">)</span></div><div>    split_button.click<span style="color: #dcdcdc;">(</span></div><div>        fn=action_split<span style="color: #dcdcdc;">,</span></div><div>        inputs=<span style="color: #dcdcdc;">[</span>state<span style="color: #dcdcdc;">],</span></div><div>        outputs=outputs</div><div>    <span style="color: #dcdcdc;">)</span></div><div>    learning_button.click<span style="color: #dcdcdc;">(</span></div><div>        fn=learning_mode<span style="color: #dcdcdc;">,</span></div><div>        inputs=<span style="color: #dcdcdc;">[</span>state<span style="color: #dcdcdc;">],</span></div><div>        outputs=outputs</div><div>    <span style="color: #dcdcdc;">)</span></div><div>    blackjack_button.click<span style="color: #dcdcdc;">(</span></div><div>        fn=blackjack_mode<span style="color: #dcdcdc;">,</span></div><div>        inputs=<span style="color: #dcdcdc;">[</span>state<span style="color: #dcdcdc;">],</span></div><div>        outputs=outputs</div><div>    <span style="color: #dcdcdc;">)</span></div><div>    challenge_button.click<span style="color: #dcdcdc;">(</span></div><div>        fn=challenge_mode<span style="color: #dcdcdc;">,</span></div><div>        inputs=<span style="color: #dcdcdc;">[</span>state<span style="color: #dcdcdc;">],</span></div><div>        outputs=outputs</div><div>    <span style="color: #dcdcdc;">)</span></div><br><div><span style="color: #82b76c;"># 18. LAUNCH</span></div><div>demo.launch<span style="color: #dcdcdc;">()</span></div><div><span style="color: #dcdcdc;"><br></span></div></div>
+    }
 
-  
+# 4. DRAWING CARDS
+def draw_card(state, visible=True):
+    if len(state["shoe"]) == 0:
+        state["shoe"] = create_deck()
+        state["running_count"] = 0
+    card = state["shoe"].pop()
+    if visible:
+        reveal_card(state, card)
+    return card
 
+# 5. NEW GAME
+def new_game(previous_state=None):
+    if previous_state is None:
+        state = create_initial_state()
+    else:
+        # Copy the old state so statistics are preserved.
+        state = copy.deepcopy(previous_state)
+    # Reshuffle only when the shoe is nearly empty.
+    if len(state["shoe"]) < 15:
+        state["shoe"] = create_deck()
+        state["running_count"] = 0
+    state["player_hands"] = [[]]
+    state["hand_status"] = ["playing"]
+    state["dealer_hand"] = []
+    state["dealer_hole_counted"] = False
+    state["active_hand"] = 0
+    state["finished"] = False
+    state["challenge_reveal"] = False
 
-</body></html>
+    # Initial deal.
+    player_card_1 = draw_card(state, visible=True)
+    dealer_card_1 = draw_card(state, visible=True)
+    player_card_2 = draw_card(state, visible=True)
+    dealer_card_2 = draw_card(state, visible=False)
+    state["player_hands"][0] = [
+        player_card_1,
+        player_card_2
+    ]
+    state["dealer_hand"] = [
+        dealer_card_1,
+        dealer_card_2
+    ]
+    # Check for natural Blackjack.
+    player_blackjack = is_blackjack(state["player_hands"][0])
+    dealer_blackjack = is_blackjack(state["dealer_hand"])
+    if player_blackjack or dealer_blackjack:
+        finish_round(state)
+    else:
+        state["message"] = "Your turn! Choose Hit, Stand, or Split."
+    return state
+
+# 6. DEALER TURN
+def dealer_turn(state):
+    # Reveal the dealer's hidden card.
+    if not state["dealer_hole_counted"]:
+        reveal_card(state, state["dealer_hand"][1])
+        state["dealer_hole_counted"] = True
+    # Dealer draws until reaching 17.
+    while hand_value(state["dealer_hand"]) < 17:
+        new_card = draw_card(state, visible=True)
+        state["dealer_hand"].append(new_card)
+
+# 7. FINISH ROUND AND UPDATE STATISTICS
+def finish_round(state):
+    if state["finished"]:
+        return
+    state["finished"] = True
+    player_hands = state["player_hands"]
+    # Dealer Blackjack or player Blackjack can end the round immediately.
+    natural_exists = (
+        is_blackjack(state["dealer_hand"])
+        or any(is_blackjack(hand) for hand in player_hands)
+    )
+    if not natural_exists:
+        if any(hand_value(hand) <= 21 for hand in player_hands):
+            dealer_turn(state)
+        else:
+            # Reveal the hole card even when all player hands bust.
+            reveal_card(state, state["dealer_hand"][1])
+            state["dealer_hole_counted"] = True
+    else:
+        # The dealer's hidden card must be revealed at the end.
+        reveal_card(state, state["dealer_hand"][1])
+        state["dealer_hole_counted"] = True
+
+    dealer_total = hand_value(state["dealer_hand"])
+    dealer_blackjack = is_blackjack(state["dealer_hand"])
+    results = []
+    for hand in player_hands:
+        player_total = hand_value(hand)
+        player_blackjack = is_blackjack(hand)
+        if player_total > 21:
+            result = "LOSS"
+        elif player_blackjack and dealer_blackjack:
+            result = "DRAW"
+        elif player_blackjack:
+            result = "BLACKJACK!"
+        elif dealer_blackjack:
+            result = "LOSS"
+        elif dealer_total > 21:
+            result = "WIN"
+        elif player_total > dealer_total:
+            result = "WIN"
+        elif player_total < dealer_total:
+            result = "LOSS"
+        else:
+            result = "DRAW"
+        results.append(result)
+        if result in ["WIN", "BLACKJACK!"]:
+            state["stats"]["wins"] += 1
+        elif result == "LOSS":
+            state["stats"]["losses"] += 1
+        else:
+            state["stats"]["draws"] += 1
+    state["stats"]["rounds"] += 1
+
+    # Challenge mode: reveal count after a loss.
+    if state["mode"] == "challenge":
+        if "LOSS" in results:
+            state["challenge_reveal"] = True
+        elif "WIN" in results or "BLACKJACK!" in results:
+            state["challenge_reveal"] = False
+    state["message"] = " | ".join(
+        f"Hand {i + 1}: {result}"
+        for i, result in enumerate(results)
+    )
+
+# 8. ADVANCE BETWEEN HANDS
+def advance_to_next_hand(state):
+    for i in range(state["active_hand"] + 1, len(state["player_hands"])):
+        if state["hand_status"][i] == "playing":
+            state["active_hand"] = i
+            state["message"] = f"Now playing Hand {i + 1}."
+            return
+    finish_round(state)
+
+# 9. HIT
+def hit(state):
+    state = copy.deepcopy(state)
+    if state is None or state["finished"]:
+        return state
+    index = state["active_hand"]
+    if state["hand_status"][index] != "playing":
+        return state
+    card = draw_card(state, visible=True)
+    state["player_hands"][index].append(card)
+    total = hand_value(state["player_hands"][index])
+    if total > 21:
+        state["hand_status"][index] = "busted"
+        state["message"] = f"Hand {index + 1} busted!"
+        advance_to_next_hand(state)
+    elif total == 21:
+        state["hand_status"][index] = "stood"
+        state["message"] = f"Hand {index + 1} reached 21!"
+        advance_to_next_hand(state)
+    else:
+        state["message"] = f"You drew {display_card(card)}. Total: {total}."
+    return state
+
+# 10. STAND
+def stand(state):
+    state = copy.deepcopy(state)
+    if state is None or state["finished"]:
+        return state
+    index = state["active_hand"]
+    if state["hand_status"][index] != "playing":
+        return state
+    state["hand_status"][index] = "stood"
+    state["message"] = f"You stood on Hand {index + 1}."
+    advance_to_next_hand(state)
+    return state
+
+# 11. SPLIT
+def split(state):
+    state = copy.deepcopy(state)
+    if state is None or state["finished"]:
+        return state
+    index = state["active_hand"]
+    hand = state["player_hands"][index]
+
+    # Check that the hand has exactly two cards
+    if len(hand) != 2:
+        state["message"] = "You need exactly two cards to split."
+        return state
+
+    # Check that both cards have matching ranks
+    if hand[0][0] != hand[1][0]:
+        state["message"] = "You can only split matching ranks."
+        return state
+
+    # Separate the original cards
+    first_card = hand[0]
+    second_card = hand[1]
+
+    # Deal one new card to each hand
+    first_hand = [first_card, draw_card(state, visible=True)]
+    second_hand = [second_card, draw_card(state, visible=True)]
+
+    # Replace original hand with the first hand
+    state["player_hands"][index] = first_hand
+
+    # Insert second hand immediately after it
+    state["player_hands"].insert(index + 1, second_hand)
+
+    # Update hand statuses
+    state["hand_status"][index] = "playing"
+    state["hand_status"].insert(index + 1, "playing")
+
+    # Handle split Aces
+    if first_card[0] == "A":
+        state["hand_status"][index] = "stood"
+        state["hand_status"][index + 1] = "stood"
+        state["message"] = "Split Aces! One card dealt to each hand."
+        advance_to_next_hand(state)
+        return state
+
+    # Automatically finish hands that reach 21
+    for i in [index, index + 1]:
+        if hand_value(state["player_hands"][i]) == 21:
+            state["hand_status"][i] = "stood"
+
+    # Continue playing the first hand if it is still active
+    if state["hand_status"][index] == "playing":
+        state["active_hand"] = index
+        state["message"] = "Cards split! Play your first hand."
+    else:
+        state["message"] = "First hand reached 21! Play your second hand."
+        advance_to_next_hand(state)
+
+    return state
+
+# 12. MODE SELECTION
+def change_mode(state, mode):
+    state = copy.deepcopy(state)
+    state["mode"] = mode
+    if mode == "learning":
+        state["message"] = "Learning Mode activated. Tips and card count are visible."
+    elif mode == "blackjack":
+        state["message"] = "Blackjack Mode activated. Card count is visible."
+    elif mode == "challenge":
+        state["message"] = "Challenge Mode activated. Can you estimate the count?"
+    return state
+
+# 13. STRATEGY TIPS
+def get_strategy_tip(state):
+
+    if state["finished"]:
+
+        return "Round complete! Start a new game to continue."
+
+    hand = state["player_hands"][state["active_hand"]]
+
+    total = hand_value(hand)
+
+    dealer_card = state["dealer_hand"][0]
+
+    dealer_value = card_value(dealer_card)
+
+    running = state["running_count"]
+
+    true = true_count(state)
+    # BASIC STRATEGY
+    if total >= 17:
+
+        strategy = "Stand. Hitting risks going over 21."
+
+    elif total <= 11:
+
+        strategy = "Hit. You have a low risk of busting."
+
+    elif total == 12 and dealer_value in [4, 5, 6]:
+
+        strategy = "Stand. The dealer has a weaker upcard."
+
+    elif 13 <= total <= 16 and dealer_value in [2, 3, 4, 5, 6]:
+
+        strategy = "Stand. Let the dealer take the risk."
+
+    elif 12 <= total <= 16:
+
+        strategy = "Hit. The dealer has a strong upcard."
+
+    else:
+
+        strategy = "Consider your total and the dealer's upcard."
+    # RUNNING COUNT
+    if running > 0:
+
+        count_status = "Positive: More low cards have been played."
+
+    elif running < 0:
+
+        count_status = "Negative: More high cards have been played."
+
+    else:
+
+        count_status = "Neutral: High and low cards are balanced."
+    # TRUE COUNT
+    if true >= 2:
+
+        count_effect = "Player-favourable: More high cards remain."
+
+    elif true <= -2:
+
+        count_effect = "Dealer-favourable: More low cards remain."
+
+    else:
+
+        count_effect = "Neutral: No significant count advantage."
+    # COUNT AND YOUR DECISION
+    if 12 <= total <= 16:
+
+        if true >= 2:
+
+            decision = (
+
+                "More high cards remain, increasing your bust risk. "
+
+                "Some close decisions may favour standing."
+
+            )
+
+        elif true <= -2:
+
+            decision = (
+
+                "More low cards remain, potentially making hitting "
+
+                "less risky."
+
+            )
+
+        else:
+
+            decision = "Follow basic strategy for your hand."
+
+    elif total <= 11:
+
+        decision = (
+
+            "Hitting is generally safe. A positive count means "
+
+            "more high cards are available."
+
+        )
+
+    else:
+
+        decision = (
+
+            "Stick with basic strategy. The count rarely changes "
+
+            "your decision on strong totals."
+
+        )
+    # DISPLAY
+    return f"""
+
+    <h3>🎯 Your Decision</h3>
+
+    <p><b>Your Hand:</b> {total} |
+
+    <b>Dealer:</b> {display_card(dealer_card)}</p>
+
+    <p>{strategy}</p>
+
+    <hr>
+
+    <h3>🃏 Card Counting</h3>
+
+    <p><b>Running Count:</b> {running:+d}</p>
+
+    <p>{count_status}</p>
+
+    <p><b>True Count:</b> {true:+.1f}</p>
+
+    <p>{count_effect}</p>
+
+    <hr>
+
+    <h3>🧠 How Does This Affect Your Decision?</h3>
+
+    <p>{decision}</p>
+
+    <hr>
+
+    <p><b>Hi-Lo:</b> 2–6 = +1 | 7–9 = 0 | 10–A = -1</p>
+
+    """
+
+# 14. UPDATE THE GAME DISPLAY
+def update_display(state):
+    if state is None:
+        state = create_initial_state()
+    # DEALER DISPLAY
+    if state["finished"]:
+        dealer_display = display_hand(state["dealer_hand"])
+        dealer_total = hand_value(state["dealer_hand"])
+        dealer_html = f"""
+        <div class="hand">
+            <h3>Dealer's Hand</h3>
+            <div class="cards">{dealer_display}</div>
+            <p>Total: {dealer_total}</p>
+        </div>
+        """
+    else:
+        visible_card = display_card(state["dealer_hand"][0])
+        dealer_html = f"""
+        <div class="hand">
+            <h3>Dealer's Hand</h3>
+            <div class="cards">{visible_card}　🂠</div>
+            <p>One card hidden</p>
+        </div>
+        """
+    # PLAYER DISPLAY
+    player_html = ""
+    for i, hand in enumerate(state["player_hands"]):
+        total = hand_value(hand)
+        status = state["hand_status"][i]
+        if status == "busted":
+            status_text = "BUSTED"
+        elif status == "stood":
+            status_text = "STOOD"
+        elif i == state["active_hand"] and not state["finished"]:
+            status_text = "YOUR TURN"
+        else:
+            status_text = "WAITING"
+        player_html += f"""
+        <div class="hand">
+            <h3>Player Hand {i + 1}</h3>
+            <div class="cards">{display_hand(hand)}</div>
+            <p>Total: {total}</p>
+            <p class="hand-status">{status_text}</p>
+        </div>
+        """
+    game_html = f"""
+    <div class="game-board">
+        {dealer_html}
+        <hr>
+        <h2>Your Hands</h2>
+        {player_html}
+    </div>
+    """
+    # STATISTICS
+    stats = state["stats"]
+    stats_html = f"""
+    <div class="stats">
+        <div class="stat-box">
+            <h2>{stats['rounds']}</h2>
+            <p>Rounds</p>
+        </div>
+        <div class="stat-box">
+            <h2>{stats['wins']}</h2>
+            <p>Wins</p>
+        </div>
+        <div class="stat-box">
+            <h2>{stats['losses']}</h2>
+            <p>Losses</p>
+        </div>
+        <div class="stat-box">
+            <h2>{stats['draws']}</h2>
+            <p>Draws</p>
+        </div>
+    </div>
+    """
+    # CARD COUNT DISPLAY
+    mode = state["mode"]
+    show_count = (
+        mode in ["learning", "blackjack"]
+        or (
+            mode == "challenge"
+            and state["challenge_reveal"]
+        )
+    )
+    if show_count:
+        running = state["running_count"]
+        true = true_count(state)
+        count_html = f"""
+        <div class="count-panel">
+            <h2>🃏 Card Count</h2>
+            <div class="count-number">
+                {running}
+            </div>
+            <p>Running Count</p>
+            <h3>True Count: {true}</h3>
+        </div>
+        """
+    else:
+        count_html = """
+        <div class="count-panel">
+            <h2>🔒 Card Count Hidden</h2>
+            <p>Keep track of the cards yourself!</p>
+            <p>The count will be revealed when you lose.</p>
+        </div>
+        """
+    # LEARNING TIPS
+    if mode == "learning":
+        tips_html = f"""
+        <div class="tips-panel">
+            <h2>🧠 Strategy & Counting Assistant</h2>
+            {get_strategy_tip(state)}
+        </div>
+        """
+    else:
+        tips_html = ""
+
+    return (
+        game_html,
+        state["message"],
+        stats_html,
+        count_html,
+        tips_html
+    )
+
+# 15. GRADIO CALLBACKS
+def refresh(state):
+    game, message, stats, count, tips = update_display(state)
+    return state, game, message, stats, count, tips
+
+def start_game(state):
+    new_state = new_game(state)
+    return refresh(new_state)
+
+def action_hit(state):
+    return refresh(hit(state))
+
+def action_stand(state):
+    return refresh(stand(state))
+
+def action_split(state):
+    new_state = split(state)
+    game, message, stats, count, tips = update_display(new_state)
+    return (
+        new_state,
+        game,
+        message,
+        stats,
+        count,
+        tips
+    )
+
+def learning_mode(state):
+    return refresh(change_mode(state, "learning"))
+
+def blackjack_mode(state):
+    return refresh(change_mode(state, "blackjack"))
+
+def challenge_mode(state):
+    return refresh(change_mode(state, "challenge"))
+
+# 16. CUSTOM DESIGN
+custom_css = """
+body {
+    background: #101b18;
+}
+.gradio-container {
+    background: #101b18 !important;
+}
+/* MAIN GAME BOARD */
+.game-board {
+    background: #14523e;
+    color: white;
+    padding: 25px;
+    border-radius: 15px;
+    min-height: 250px;
+}
+.hand {
+    background: #1d684e;
+    border-radius: 12px;
+    padding: 15px;
+    margin: 12px 0;
+    color: white;
+}
+.cards {
+    background: white;
+    color: #111;
+    padding: 12px;
+    border-radius: 8px;
+    font-size: 30px;
+    font-weight: bold;
+    display: inline-block;
+}
+.hand-status {
+    font-weight: bold;
+    color: #ffe08a;
+}
+/* STATISTICS PANEL */
+.stats {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.stat-box {
+    flex: 1;
+    min-width: 75px;
+    background: #183d35;
+    color: white !important;
+    padding: 15px;
+    text-align: center;
+    border-radius: 12px;
+}
+.stat-box h2 {
+    margin: 0;
+    font-size: 27px;
+    color: #ffe08a !important;
+}
+.stat-box p {
+    color: white !important;
+    font-weight: bold;
+    margin-bottom: 0;
+}
+/* CARD COUNT PANEL */
+.count-panel {
+    background: #183d35;
+    color: white;
+    padding: 20px;
+    border-radius: 12px;
+    text-align: center;
+}
+.count-number {
+    font-size: 48px;
+    font-weight: bold;
+    color: #ffe08a;
+}
+/* LEARNING AND STRATEGY TIPS */
+.tips-panel {
+    background: #183d35;
+    color: white !important;
+    padding: 20px;
+    border-radius: 12px;
+    margin-top: 12px;
+}
+.tips-panel h2,
+.tips-panel h3 {
+    color: #ffe08a !important;
+}
+.tips-panel p {
+    color: white !important;
+    font-weight: 500;
+}
+/* MODE BUTTONS */
+.mode-button button {
+    background: #183d35 !important;
+    color: white !important;
+    border: 1px solid #4d806c !important;
+    font-weight: bold !important;
+}
+.mode-button button:hover {
+    background: #28644e !important;
+}
+"""
+
+# 17. BUILD THE APPLICATION
+with gr.Blocks(
+    title="Blackjack: The Ultimate Simulator",
+    css=custom_css,
+    theme=gr.themes.Soft()
+) as demo:
+    state = gr.State(create_initial_state())
+    gr.Markdown(
+        """
+        # ♠ BLACKJACK: THE ULTIMATE SIMULATOR ♦
+        Welcome to the table.
+        Play Blackjack, practise strategy, and learn the
+        mathematics behind the game.
+        """
+    )
+    # GAME MODES
+    gr.Markdown("## Select Your Game Mode")
+    with gr.Row():
+        learning_button = gr.Button(
+            "🧠 Learning Mode",
+            elem_classes=["mode-button"]
+        )
+        blackjack_button = gr.Button(
+            "♠ Blackjack Mode",
+            elem_classes=["mode-button"]
+        )
+        challenge_button = gr.Button(
+            "🏆 Challenge Mode",
+            elem_classes=["mode-button"]
+        )
+    # MAIN GAME
+    gr.Markdown("## Your Table")
+    game_display = gr.HTML()
+    message_display = gr.Markdown(
+        "Welcome! Start a new game."
+    )
+    with gr.Row():
+        new_button = gr.Button(
+            "New Game",
+            variant="primary"
+        )
+        hit_button = gr.Button("Hit")
+        stand_button = gr.Button("Stand")
+        split_button = gr.Button("Split")
+    # COUNT AND LEARNING PANELS
+    with gr.Row():
+        with gr.Column():
+            count_display = gr.HTML()
+        with gr.Column():
+            tips_display = gr.HTML()
+    # STATISTICS
+    gr.Markdown("## 📊 Your Statistics")
+    stats_display = gr.HTML()
+
+    # BUTTON CONNECTIONS
+    outputs = [
+        state,
+        game_display,
+        message_display,
+        stats_display,
+        count_display,
+        tips_display
+    ]
+    demo.load(
+        fn=start_game,
+        inputs=[state],
+        outputs=outputs
+    )
+    new_button.click(
+        fn=start_game,
+        inputs=[state],
+        outputs=outputs
+    )
+    hit_button.click(
+        fn=action_hit,
+        inputs=[state],
+        outputs=outputs
+    )
+    stand_button.click(
+        fn=action_stand,
+        inputs=[state],
+        outputs=outputs
+    )
+    split_button.click(
+        fn=action_split,
+        inputs=[state],
+        outputs=outputs
+    )
+    learning_button.click(
+        fn=learning_mode,
+        inputs=[state],
+        outputs=outputs
+    )
+    blackjack_button.click(
+        fn=blackjack_mode,
+        inputs=[state],
+        outputs=outputs
+    )
+    challenge_button.click(
+        fn=challenge_mode,
+        inputs=[state],
+        outputs=outputs
+    )
+
+# 18. LAUNCH
+demo.launch()
