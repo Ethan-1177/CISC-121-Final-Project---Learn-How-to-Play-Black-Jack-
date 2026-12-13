@@ -1,6 +1,6 @@
 Blackjack Simulator
 
-Demo Video: https://drive.google.com/file/d/1xHSHl1cbF6EOIqLPteU2zB7t-Iv0hrem/view?usp=sharing, I will also uplaod it to the repository. 
+Demo Video: https://drive.google.com/file/d/1xHSHl1cbF6EOIqLPteU2zB7t-Iv0hrem/view?usp=sharing 
 
 Project Description:
 
